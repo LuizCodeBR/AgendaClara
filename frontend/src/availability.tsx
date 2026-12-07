@@ -5,21 +5,54 @@ import { dayLabel, plusDays, time } from './format';
 import type { Availability, Slot } from './types';
 import { Message } from './components';
 
-export function useAvailability(slug: string, professionalId: string, serviceId: string, date: string, refresh = 0) {
+const availabilityRefreshMs = 10_000;
+
+export function useAvailability(slug: string, professionalId: string, serviceId: string, date: string, refresh: number, autoRefresh: boolean) {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     setSlots([]); setError('');
     if (!slug || !professionalId || !serviceId || !date) { setLoading(false); return; }
-    const controller = new AbortController(); setLoading(true);
+    const controller = new AbortController();
     const query = new URLSearchParams({ professionalId, serviceId, date });
-    api<Availability>('/api/public/' + encodeURIComponent(slug) + '/availability?' + query, { signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) setSlots(result.slots); })
-      .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    const url = '/api/public/' + encodeURIComponent(slug) + '/availability?' + query;
+    let inFlight = false;
+
+    async function load() {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const result = await api<Availability>(url, { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setSlots(result.slots);
+          setError('');
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(errorMessage(cause));
+      } finally {
+        inFlight = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    function refreshVisible() {
+      if (!document.hidden && navigator.onLine) void load();
+    }
+
+    setLoading(true);
+    void load();
+    if (autoRefresh) {
+      const timer = window.setInterval(refreshVisible, availabilityRefreshMs);
+      document.addEventListener('visibilitychange', refreshVisible);
+      return () => {
+        window.clearInterval(timer);
+        document.removeEventListener('visibilitychange', refreshVisible);
+        controller.abort();
+      };
+    }
     return () => controller.abort();
-  }, [slug, professionalId, serviceId, date, refresh]);
+  }, [slug, professionalId, serviceId, date, refresh, autoRefresh]);
   return { slots, loading, error };
 }
 export function DatePicker({ date, onChange, today, max }: { date: string; onChange: (date: string) => void; today: string; max: string }) {

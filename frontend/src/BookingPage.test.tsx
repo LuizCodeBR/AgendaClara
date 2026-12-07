@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import BookingPage from './BookingPage';
@@ -140,4 +140,44 @@ it('exige rever a nova versão das regras após conflito, preservando o contato'
   await user.click(screen.getByRole('button',{name:'Confirmar agendamento'}));
   await screen.findByRole('heading',{name:/Seu horário.*está reservado/});
   expect(mocked.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>JSON.parse(o!.body as string).policyVersion)).toEqual([0,1]);
+});
+
+it('volta a oferecer a vaga cancelada enquanto o cliente permanece na mesma tela depois de um conflito', async () => {
+  let occupied = false;
+  let submissions = 0;
+  mocked.mockImplementation(async (path, options) => {
+    if (path.endsWith('/catalog')) return catalog;
+    if (path.includes('/availability?')) return { slots: occupied ? [] : [slot] };
+    if (options?.method === 'POST') {
+      submissions++;
+      if (occupied) throw new ApiError('Esse horário acabou de ser ocupado.', 409);
+      return receipt;
+    }
+    throw new Error('Unexpected request: ' + path);
+  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => { mount(); });
+    fireEvent.click(screen.getByRole('button', { name: '09:00' }));
+    fireEvent.change(screen.getByLabelText('Seu nome'), { target: { value: 'Bruno Teste' } });
+    fireEvent.change(screen.getByLabelText('Telefone de contato'), { target: { value: '11000000000' } });
+    occupied = true;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar agendamento' })); });
+    expect(screen.queryByRole('button', { name: '09:00' })).toBeNull();
+
+    occupied = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    const available = screen.getByRole('button', { name: '09:00' });
+    expect(available).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('Seu nome')).toHaveValue('Bruno Teste');
+    expect(screen.getByLabelText('Telefone de contato')).toHaveValue('11000000000');
+    expect(screen.getByRole('button', { name: 'Confirmar agendamento' })).toBeDisabled();
+    fireEvent.click(available);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirmar agendamento' })); });
+    expect(screen.getByRole('heading', { name: /Seu horário.*está reservado/ })).toBeVisible();
+    expect(submissions).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

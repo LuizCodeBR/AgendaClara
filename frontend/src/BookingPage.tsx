@@ -28,7 +28,15 @@ export default function BookingPage({ slug, businesses, onSelectBusiness, online
   const [catalogRevision, setCatalogRevision] = useState(0);
   useEffect(() => { if (receipt) document.getElementById('booking-receipt')?.focus(); }, [receipt]);
   const request = useRef({ signature: '', key: '' });
-  const availability = useAvailability(slug, professionalId, serviceId, date, refresh);
+  const availability = useAvailability(slug, professionalId, serviceId, date, refresh, online && !receipt);
+  useEffect(() => {
+    // A submitted choice can still need an idempotent retry if the response was lost.
+    if (!slot || pending || receipt || request.current.signature || availability.loading || availability.error) return;
+    if (!availability.slots.some(candidate => candidate.startsAt === slot.startsAt)) {
+      setSlot(null);
+      setError('O horário escolhido ficou indisponível. Escolha um dos horários livres.');
+    }
+  }, [slot, pending, receipt, availability.slots, availability.loading, availability.error]);
 
   useEffect(() => {
     const controller = new AbortController(); setLoading(true);
@@ -68,6 +76,7 @@ export default function BookingPage({ slug, businesses, onSelectBusiness, online
       const result = await api<Receipt>('/api/public/' + encodeURIComponent(slug) + '/bookings', {
         method: 'POST', body: JSON.stringify({ ...data, requestKey: request.current.key }),
       });
+      request.current = { signature: '', key: '' };
       setReceipt(result); setRefresh(value => value + 1);
     } catch (error) {
       setError(errorMessage(error));
@@ -105,7 +114,7 @@ export default function BookingPage({ slug, businesses, onSelectBusiness, online
             {!eligibleProfessionals.length && <Message>Nenhum profissional está configurado para atender este serviço. Escolha outro serviço ou entre em contato com o estabelecimento.</Message>}
             <button type="button" className="button quiet" disabled={!online || pending} onClick={() => setCatalogRevision(value => value + 1)}>Atualizar serviços e profissionais</button>
             <DatePicker date={date} today={today} max={plusDays(today, catalog.horizonDays)} onChange={value => { setDate(value); setReceipt(null); }} />
-            {professional && <TimeSlots {...availability} selected={slot?.startsAt ?? ''} onSelect={value => { setSlot(value); setReceipt(null); }} zone={zone} />}
+            {professional && <TimeSlots {...availability} selected={slot?.startsAt ?? ''} onSelect={value => { setSlot(value); setError(''); setReceipt(null); }} zone={zone} />}
             <p className="timezone-note"><Clock3 size={12} /> Todos os horários seguem o fuso do estabelecimento: {zone === 'America/Sao_Paulo' ? 'Brasília' : zone}.</p>
           </section>
           <section className="booking-section details-section" aria-labelledby="details-title"><div className="section-title"><span className="step-number">03</span><h2 id="details-title">Como podemos chamar você?</h2></div>
