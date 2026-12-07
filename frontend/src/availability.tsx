@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock3, Sunrise, Sun } from 'lucide-react';
-import { api, errorMessage } from './api';
+import { errorMessage } from './api';
+import { watchVisibleQuery } from './watchVisibleQuery';
 import { dayLabel, plusDays, time } from './format';
 import type { Availability, Slot } from './types';
 import { Message } from './components';
-
-const availabilityRefreshMs = 10_000;
 
 export function useAvailability(slug: string, professionalId: string, serviceId: string, date: string, refresh: number, autoRefresh: boolean) {
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -17,40 +16,20 @@ export function useAvailability(slug: string, professionalId: string, serviceId:
     const controller = new AbortController();
     const query = new URLSearchParams({ professionalId, serviceId, date });
     const url = '/api/public/' + encodeURIComponent(slug) + '/availability?' + query;
-    let inFlight = false;
-
-    async function load() {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const result = await api<Availability>(url, { signal: controller.signal });
-        if (!controller.signal.aborted) {
-          setSlots(result.slots);
-          setError('');
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(errorMessage(cause));
-      } finally {
-        inFlight = false;
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }
-
-    function refreshVisible() {
-      if (!document.hidden && navigator.onLine) void load();
-    }
-
     setLoading(true);
-    void load();
-    if (autoRefresh) {
-      const timer = window.setInterval(refreshVisible, availabilityRefreshMs);
-      document.addEventListener('visibilitychange', refreshVisible);
-      return () => {
-        window.clearInterval(timer);
-        document.removeEventListener('visibilitychange', refreshVisible);
-        controller.abort();
-      };
-    }
+    watchVisibleQuery<Availability>(url, {
+      signal: controller.signal,
+      autoRefresh,
+      onData(result) {
+        setSlots(result.slots);
+        setError('');
+        setLoading(false);
+      },
+      onError(cause) {
+        setError(errorMessage(cause));
+        setLoading(false);
+      },
+    });
     return () => controller.abort();
   }, [slug, professionalId, serviceId, date, refresh, autoRefresh]);
   return { slots, loading, error };

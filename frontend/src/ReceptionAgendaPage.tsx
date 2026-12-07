@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, errorMessage } from './api';
 import { Message } from './components';
+import { watchVisibleQuery } from './watchVisibleQuery';
 import { todayInZone, time } from './format';
 import { statusLabel } from './appointmentStatus';
 import type { AppointmentStatus, CurrentUser } from './types';
@@ -33,14 +34,22 @@ export default function ReceptionAgendaPage({ user, online, onUser }: {
     setItems(null);
     setError('');
     if (online && date) {
-      api<Item[]>('/api/reception/agenda?date=' + encodeURIComponent(date), {
-        headers: { 'X-Agenda-Account': user.id ?? '' }, signal: controller.signal,
-      }).then(rows => {
-        if (!controller.signal.aborted) setItems(rows);
-      }).catch(e => {
-        if (controller.signal.aborted) return;
-        if (e instanceof ApiError && [401, 403, 412].includes(e.status)) onUser(null);
-        else setError(errorMessage(e));
+      watchVisibleQuery<Item[]>('/api/reception/agenda?date=' + encodeURIComponent(date), {
+        headers: { 'X-Agenda-Account': user.id ?? '' },
+        signal: controller.signal,
+        onData(rows) {
+          setItems(rows);
+          setError('');
+        },
+        onError(cause) {
+          setItems(null);
+          if (cause instanceof ApiError && [401, 403, 412].includes(cause.status)) {
+            controller.abort();
+            onUser(null);
+          } else {
+            setError(errorMessage(cause));
+          }
+        },
       });
     }
     return () => controller.abort();
