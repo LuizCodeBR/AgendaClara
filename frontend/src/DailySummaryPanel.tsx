@@ -17,7 +17,7 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
  const preview=useRef<HTMLTextAreaElement>(null),busy=useRef(false),onDenied=useRef(onUnauthorized);onDenied.current=onUnauthorized;
  const lifetime=useRef<ReturnType<typeof summaryLifetime>|null>(null),timer=useRef<number|undefined>(undefined),epoch=useRef(0);
  const request=useRef<AbortController|null>(null),saveRequest=useRef<AbortController|null>(null);
- const view=useRef({data,part,phone,selected,date,revision});view.current={data,part,phone,selected,date,revision};
+ const view=useRef({data,part,phone,reviewed});view.current={data,part,phone,reviewed};
  const dirty=data!==null&&phone!==data.professional.phone;
  const pending=saving||checking;
  function invalidate(){epoch.current++;lifetime.current=null;window.clearTimeout(timer.current);setExpired(true);setReviewed(false);}
@@ -27,7 +27,7 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
   if(requestEpoch!==epoch.current||document.visibilityState==='hidden'||remaining<=0){lifetime.current=null;setExpired(true);setReviewed(false);return false;}
   lifetime.current=started;setExpired(false);timer.current=window.setTimeout(invalidate,remaining);return true;
  }
- useEffect(()=>{onDirty(dirty||pending);const protect=(e:BeforeUnloadEvent)=>{if(dirty||pending)e.preventDefault();};window.addEventListener('beforeunload',protect);return()=>{onDirty(false);window.removeEventListener('beforeunload',protect);};},[dirty,pending,onDirty]);
+ useEffect(()=>{onDirty(dirty||pending);const protect=(e:BeforeUnloadEvent)=>{if(dirty||busy.current)e.preventDefault();};window.addEventListener('beforeunload',protect);return()=>{onDirty(false);window.removeEventListener('beforeunload',protect);};},[dirty,pending,onDirty]);
  useEffect(()=>{
   const hidden=()=>{if(document.visibilityState==='hidden')invalidate();};
   const restored=(event:PageTransitionEvent)=>{if(event.persisted)invalidate();};
@@ -94,20 +94,49 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
  const parts=data?summaryParts(data):[],text=parts[part]??'',phoneValue=normalizedPhone(phone);
  const url=data?whatsappUrl(data.professional.phone,text):null;
  const ready=!!data&&!loading&&!pending&&!dirty&&!conflict&&!expired&&summaryRemaining(lifetime.current)>0&&online;
- function stillFresh(){if(online&&document.visibilityState!=='hidden'&&summaryRemaining(lifetime.current)>0)return true;invalidate();return false;}
- async function confirm(){
-  if(reviewed){setReviewed(false);return;}
-  if(!data||!ready||busy.current||!stillFresh())return;
-  busy.current=true;setChecking(true);setReviewed(false);setError('');setNotice('');
-  const controller=new AbortController();request.current=controller;const started=summaryLifetime(),requestEpoch=epoch.current;
-  try{
-   const current=await api<DailySummary>('/api/admin/professionals/'+selected+'/daily-summary?date='+date,{signal:controller.signal});
-   if(controller.signal.aborted)return;
-   const unchanged=sameSummary(data,current),fresh=accept(current,started,requestEpoch);
-   if(!unchanged){setPart(0);setNotice('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.');}
-   setReviewed(unchanged&&fresh);
-  }catch(e){if(!controller.signal.aborted){invalidate();setError(errorMessage(e));if(e instanceof ApiError&&e.status===401){setData(null);setPhone('');onDenied.current();}}}
-  finally{if(!controller.signal.aborted){busy.current=false;setChecking(false);}}
+ function stillFresh(){if(online&&navigator.onLine&&document.visibilityState!=='hidden'&&summaryRemaining(lifetime.current)>0)return true;invalidate();return false;}
+ async function verify(action: 'review' | 'copy' | 'whatsapp') {
+  if (action === 'review' && reviewed) { setReviewed(false); return; }
+  if (!data || !ready || busy.current || !stillFresh()) return;
+  if (action !== 'review' && !reviewed) return;
+  if (action === 'whatsapp' && !url) return;
+
+  busy.current = true;
+  setChecking(true); setError(''); setNotice('');
+  const controller = new AbortController();
+  request.current = controller;
+  const started = summaryLifetime(), requestEpoch = epoch.current;
+  let destination: string | null = null;
+  const authorizedView = () => !controller.signal.aborted && request.current === controller &&
+   epoch.current === requestEpoch && view.current.data === data && view.current.part === part &&
+   view.current.phone === phone && view.current.reviewed && stillFresh();
+  try {
+   const current = await api<DailySummary>('/api/admin/professionals/'+selected+'/daily-summary?date='+date, {signal: controller.signal});
+   if (controller.signal.aborted) return;
+   if (!sameSummary(data, current)) {
+    accept(current, started, requestEpoch);
+    setPart(0); setReviewed(false);
+    setNotice('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.');
+    return;
+   }
+   if (action === 'review') {
+    setReviewed(accept(current, started, requestEpoch));
+    return;
+   }
+   // A share checks the live data but never extends the lifetime of the reviewed text.
+   if (!authorizedView() || summaryRemaining(started) <= 0) { invalidate(); return; }
+   if (action === 'copy') void copyReviewedText(authorizedView);
+   else destination = url;
+  } catch (cause) {
+   if (controller.signal.aborted) return;
+   invalidate(); setError(errorMessage(cause));
+   if (cause instanceof ApiError && [401,403,412].includes(cause.status)) {
+    setData(null); setPhone(''); onDenied.current();
+   }
+  } finally {
+   if (!controller.signal.aborted) { busy.current = false; setChecking(false); }
+  }
+  if (destination) openWhatsApp(destination);
  }
  async function saveContact(){
   if(!data||busy.current||!online||phoneValue===null||conflict)return;
@@ -121,12 +150,19 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
   }catch(e){if(!controller.signal.aborted){invalidate();setConflict(true);setError(errorMessage(e));if(e instanceof ApiError&&e.status===401){setData(null);setPhone('');onDenied.current();}}}
   finally{if(!controller.signal.aborted){busy.current=false;setSaving(false);}}
  }
- async function copy(){
-  if(!ready||!reviewed||!stillFresh())return;
-  const currentView=view.current,currentEpoch=epoch.current;
-  const current=()=>view.current===currentView&&epoch.current===currentEpoch;
+ async function copyReviewedText(current: () => boolean) {
   try{if(!navigator.clipboard?.writeText)throw Error();await navigator.clipboard.writeText(text);if(current())setNotice('Texto copiado. Cole na conversa e confira o destinatário antes de enviar.');}
   catch{if(current()){preview.current?.focus();preview.current?.select();setNotice('Cópia automática indisponível. O texto foi selecionado; use Copiar no seu dispositivo.');}}
+ }
+ function openWhatsApp(destination: string) {
+  // Open only after verification. Mobile browsers may decline a new tab after a network request.
+  const tab = window.open('about:blank', '_blank');
+  if (tab) tab.opener = null;
+  const link = (tab?.document ?? document).createElement('a');
+  link.href = destination;
+  link.rel = 'noopener noreferrer';
+  link.referrerPolicy = 'no-referrer';
+  link.click();
  }
  return <section className="agenda-panel daily-summary-panel">
   <span className="eyebrow">ORGANIZE O EXPEDIENTE</span><h2>Resumo diário por profissional</h2>
@@ -152,11 +188,11 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
    {parts.length>1&&<label>Parte do resumo<select aria-label="Parte do resumo" disabled={pending} value={part} onChange={e=>{setPart(Number(e.target.value));setReviewed(false);setNotice('');}}>{parts.map((_,i)=><option key={i} value={i}>Parte {i+1} de {parts.length}</option>)}</select></label>}
    <label>Prévia da mensagem<textarea aria-label="Prévia da mensagem" ref={preview} readOnly rows={12} value={text}/></label>
    {parts.length>1&&<p className="field-note">Resumo dividido para manter os links curtos. Confira e compartilhe cada parte separadamente.</p>}
-   <label className="checkbox-label"><input type="checkbox" checked={reviewed} disabled={!ready} onChange={()=>void confirm()}/> Conferi a prévia e o destinatário{data.professional.phone?': +'+data.professional.phone:'. Escolherei a conversa ao colar o texto.'}</label>
+   <label className="checkbox-label"><input type="checkbox" checked={reviewed} disabled={!ready} onChange={()=>void verify('review')}/> Conferi a prévia e o destinatário{data.professional.phone?': +'+data.professional.phone:'. Escolherei a conversa ao colar o texto.'}</label>
    {checking&&<p role="status">Conferindo a agenda e o contato atuais…</p>}
-   <p className="field-note">Ao confirmar, consultamos novamente a agenda e o contato. Se houver mudança, confira a nova prévia.</p>
-   <div className="daily-summary-actions"><button className="button secondary" disabled={!ready||!reviewed} onClick={()=>void copy()}>{parts.length>1?'Copiar esta parte':'Copiar resumo'}</button>
-   {ready&&reviewed&&url?<a className="button primary" href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event=>{if(!stillFresh())event.preventDefault();}} onAuxClick={event=>{if(!stillFresh())event.preventDefault();}} onContextMenu={event=>{if(!stillFresh())event.preventDefault();}}>Abrir WhatsApp para conferir</a>:<button className="button primary" disabled>Abrir WhatsApp para conferir</button>}</div>
+   <p className="field-note">Ao copiar ou abrir o WhatsApp, o painel confere a agenda e o destinatário novamente. Se houver mudança, revise a nova prévia.</p>
+   <div className="daily-summary-actions"><button className="button secondary" disabled={!ready||!reviewed} onClick={()=>void verify('copy')}>{parts.length>1?'Copiar esta parte':'Copiar resumo'}</button>
+   <button className="button primary" disabled={!ready||!reviewed||!url} onClick={()=>void verify('whatsapp')}>Abrir WhatsApp para conferir</button></div>
    {!data.professional.phone&&<p className="field-note">Salve o telefone para abrir uma conversa direcionada, ou copie o resumo e escolha a conversa manualmente.</p>}
    <p className="field-note">Abrir o WhatsApp não comprova envio ou entrega. A mensagem é uma cópia deste momento e não acompanha mudanças posteriores. O número e o texto são transferidos ao WhatsApp ao abrir o link.</p>
   </>}

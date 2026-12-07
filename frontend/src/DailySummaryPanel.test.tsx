@@ -12,13 +12,28 @@ beforeEach(()=>{mocked.mockReset();mocked.mockImplementation(async path=>path===
 afterEach(()=>{vi.useRealTimers();});
 function mount(online=true){const denied=vi.fn(),dirty=vi.fn();const view=render(<DailySummaryPanel zoneId="America/Sao_Paulo" online={online} onDirty={dirty} onUnauthorized={denied}/>);return{...view,denied,dirty};}
 const check=()=>screen.getByRole('checkbox',{name:/Conferi a prévia/});
-it('exige conferência e abre link oficial com o mesmo texto da prévia',async()=>{
- mount();await screen.findByLabelText('Prévia da mensagem');
- expect(screen.getByRole('button',{name:'Abrir WhatsApp para conferir'})).toBeDisabled();
- await userEvent.setup().click(check());
- const link=screen.getByRole('link',{name:'Abrir WhatsApp para conferir'});
- expect(new URL(link.getAttribute('href')!).searchParams.get('text')).toBe((screen.getByLabelText('Prévia da mensagem') as HTMLTextAreaElement).value);
- expect(link).toHaveAttribute('rel','noopener noreferrer');expect(link).toHaveAttribute('referrerpolicy','no-referrer');
+it('consulta no toque antes de abrir o WhatsApp, usando o texto conferido mesmo se a nova consulta tiver outro carimbo',async()=>{
+ const open=vi.spyOn(window,'open').mockReturnValue(null);
+ const navigate=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+ try{
+  mount();await screen.findByLabelText('Prévia da mensagem');
+  const button=screen.getByRole('button',{name:'Abrir WhatsApp para conferir'});
+  expect(button).toBeDisabled();
+  await userEvent.setup().click(check());
+  const text=(screen.getByLabelText('Prévia da mensagem') as HTMLTextAreaElement).value;
+  let resolve!:(result:DailySummary)=>void;
+  mocked.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+  fireEvent.click(button);
+  expect(open).not.toHaveBeenCalled();expect(navigate).not.toHaveBeenCalled();
+  expect(screen.queryByRole('link',{name:'Abrir WhatsApp para conferir'})).toBeNull();
+  await act(async()=>resolve({...fixture,generatedAt:'2030-06-04T11:57:00Z'}));
+  expect(open).toHaveBeenCalledTimes(1);expect(navigate).toHaveBeenCalledTimes(1);
+  const link=navigate.mock.contexts[0] as HTMLAnchorElement;
+  const url=new URL(link.href);
+  expect(url.origin).toBe('https://wa.me');expect(url.pathname).toBe('/'+fixture.professional.phone);
+  expect(url.searchParams.get('text')).toBe(text);
+  expect(link.referrerPolicy).toBe('no-referrer');
+ }finally{navigate.mockRestore();open.mockRestore();}
 });
 it('copia somente após revisão e informa que o usuário precisa enviar',async()=>{
  const user=userEvent.setup();const copy=vi.spyOn(navigator.clipboard,'writeText').mockResolvedValue();
@@ -83,7 +98,7 @@ it('consulta novamente ao confirmar e exige nova conferência se o destinatário
  mocked.mockResolvedValueOnce({...fixture,professional:{...fixture.professional,phone:'5511000000000',version:1}});
  await userEvent.setup().click(check());
  await waitFor(()=>expect(screen.getByLabelText('Telefone com DDI')).toHaveValue('5511000000000'));
- expect(check()).not.toBeChecked();expect(screen.queryByRole('link',{name:'Abrir WhatsApp para conferir'})).not.toBeInTheDocument();
+ expect(check()).not.toBeChecked();expect(screen.getByRole('button',{name:'Abrir WhatsApp para conferir'})).toBeDisabled();
 });
 it('falha de gravação exige reconciliar com o servidor antes de reutilizar o contato',async()=>{
  mocked.mockImplementation(async(path,options)=>path==='/api/admin/professionals'?people:options?.method==='PUT'?Promise.reject(new ApiError('Resposta perdida.',0)):fixture);
@@ -207,4 +222,48 @@ it('uma leitura automática atrasada não substitui a conferência mais recente'
  expect(preview.value).toContain('Nenhum atendimento confirmado');
  expect(preview.value).not.toContain('João Exemplo');
  expect(check()).not.toBeChecked();
+});
+
+it.each([
+ ['Copiar resumo','remarcação'],['Copiar resumo','cancelamento'],
+ ['Abrir WhatsApp para conferir','remarcação'],['Abrir WhatsApp para conferir','cancelamento'],
+])('bloqueia %s se uma %s ocorrer antes da atualização periódica',async(action,change)=>{
+ const user=userEvent.setup();
+ const copy=vi.spyOn(navigator.clipboard,'writeText').mockResolvedValue();
+ const open=vi.spyOn(window,'open').mockReturnValue(null);
+ const navigate=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+ try{
+  mount();const preview=await screen.findByLabelText('Prévia da mensagem') as HTMLTextAreaElement;
+  await user.click(check());
+  const revised={...fixture,appointments:change==='remarcação'?[{...fixture.appointments[0],startsAt:'2030-06-04T14:00:00Z'}]:[]};
+  mocked.mockResolvedValue(revised);
+  const reads=mocked.mock.calls.length;
+  const button=screen.getByRole('button',{name:action});
+  expect(preview.value).toContain('09:00 — João Exemplo');
+  await user.click(button);
+  expect(mocked.mock.calls.length).toBe(reads+1);
+  expect(preview.value).toContain(change==='remarcação'?'11:00 — João Exemplo':'Nenhum atendimento confirmado');
+  expect(check()).not.toBeChecked();
+  expect(screen.getByRole('button',{name:'Copiar resumo'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Abrir WhatsApp para conferir'})).toBeDisabled();
+  expect(copy).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();expect(navigate).not.toHaveBeenCalled();
+  await user.click(check());await user.click(button);
+  if(action==='Copiar resumo')expect(copy).toHaveBeenCalledWith(preview.value);
+  else{
+   expect(navigate).toHaveBeenCalledTimes(1);
+   expect(new URL((navigate.mock.contexts[0] as HTMLAnchorElement).href).searchParams.get('text')).toBe(preview.value);
+  }
+ }finally{navigate.mockRestore();open.mockRestore();copy.mockRestore();}
+});
+
+it.each(['Copiar resumo','Abrir WhatsApp para conferir'])('falha fechada se a verificação de %s não responder com sucesso',async action=>{
+ const user=userEvent.setup();
+ const copy=vi.spyOn(navigator.clipboard,'writeText').mockResolvedValue();
+ const open=vi.spyOn(window,'open').mockReturnValue(null);
+ try{
+  mount();await screen.findByLabelText('Prévia da mensagem');await user.click(check());
+  mocked.mockRejectedValueOnce(new ApiError('Sem conexão',0));
+  await user.click(screen.getByRole('button',{name:action}));await screen.findByText('Sem conexão');
+  expect(check()).not.toBeChecked();expect(copy).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();
+ }finally{open.mockRestore();copy.mockRestore();}
 });

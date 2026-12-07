@@ -1,4 +1,23 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
+
+async function checkWhatsAppDestination(page: Page) {
+ const context=page.context();
+ const pattern='https://wa.me/**';
+ await context.route(pattern, route=>route.fulfill({contentType:'text/plain',body:'Destino de teste'}));
+ try{
+  const [request,popup]=await Promise.all([
+   context.waitForEvent('request',r=>new URL(r.url()).origin==='https://wa.me'),
+   context.waitForEvent('page'),
+   page.getByRole('button',{name:'Abrir WhatsApp para conferir',exact:true}).click(),
+  ]);
+  await popup.waitForURL(pattern);
+  expect(request.headers()['referer']).toBeUndefined();
+  expect(await popup.evaluate(()=>window.opener===null)).toBe(true);
+  await popup.close();await page.bringToFront();
+  return new URL(request.url());
+ }finally{await context.unroute(pattern);}
+}
+
 test('responsável prepara resumo real sem enviar mensagem externa',async({page},info)=>{
  test.setTimeout(60_000);
  async function req(path:string,method='GET',body?:unknown){
@@ -29,10 +48,10 @@ test('responsável prepara resumo real sem enviar mensagem externa',async({page}
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeEnabled();
  await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeChecked();
- const link=page.getByRole('link',{name:'Abrir WhatsApp para conferir',exact:true});
- const url=new URL((await link.getAttribute('href'))!);
+ const message=await page.getByLabel('Prévia da mensagem',{exact:true}).inputValue();
+ const url=await checkWhatsAppDestination(page);
  expect(url.hostname).toBe('wa.me');expect(url.pathname).toBe('/5511000000000');
- expect(url.searchParams.get('text')).toBe(await page.getByLabel('Prévia da mensagem',{exact:true}).inputValue());
+ expect(url.searchParams.get('text')).toBe(message);
  expect(url.searchParams.get('text')).not.toContain('11999991234');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.locator('.daily-summary-panel').screenshot({path:info.outputPath('resumo-diario.png')});
@@ -42,11 +61,11 @@ test('responsável prepara resumo real sem enviar mensagem externa',async({page}
  await req(path+'/whatsapp-contact','PUT',{phone:'5511000000001',version:currentSummary.professional.version});
  await expect(page.getByText('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.',{exact:true})).toBeVisible({timeout:20_000});
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).not.toBeChecked();
- await expect(page.getByRole('link',{name:'Abrir WhatsApp para conferir'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Abrir WhatsApp para conferir'})).toBeDisabled();
  await expect(page.getByLabel('Telefone com DDI',{exact:true})).toHaveValue('5511000000001');
  await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeChecked();
- expect(new URL((await link.getAttribute('href'))!).pathname).toBe('/5511000000001');
+ expect((await checkWhatsAppDestination(page)).pathname).toBe('/5511000000001');
  await req('/api/admin/appointments/'+appointment.id+'/cancel','POST',{version:0});
  await expect(page.getByLabel('Prévia da mensagem',{exact:true})).toHaveValue(/Nenhum atendimento confirmado/,{timeout:20_000});
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).not.toBeChecked();
@@ -72,7 +91,7 @@ test('contato gravado com resposta perdida exige reconciliação antes de compar
  await expect(page.getByRole('button',{name:'Descartar edição do contato',exact:true})).toBeDisabled();await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeDisabled();
  await page.getByRole('button',{name:'Atualizar e descartar edição do contato',exact:true}).click();await expect(page.getByLabel('Telefone com DDI',{exact:true})).toHaveValue('5511000000000');
  await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeChecked();
- const link=page.getByRole('link',{name:'Abrir WhatsApp para conferir'});expect(new URL((await link.getAttribute('href'))!).pathname).toBe('/5511000000000');
- // No external navigation: check the prepared URL only.
+ expect((await checkWhatsAppDestination(page)).pathname).toBe('/5511000000000');
+ // The destination is intercepted locally by checkWhatsAppDestination.
  }finally{const current=(await req('/api/admin/professionals')).find((p:{id:string})=>p.id===person.id);await req(path,'PUT',{...current,active:false,serviceIds:[]});}
 });
