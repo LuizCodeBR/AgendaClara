@@ -2,9 +2,11 @@ import {useEffect,useRef,useState} from 'react';
 import {api,ApiError,errorMessage} from './api';
 import {Message,Modal} from './components';
 import './professional-access.css';
+import ReceptionAccessPanel from './ReceptionAccessPanel';
 interface Access {professionalId:string;name:string;active:boolean;version:number;email:string;enabled:boolean;inviteExpiresAt:string|null}
 export default function TeamAccessPanel({accountId,online,onUnauthorized,onDirty}:{accountId:string;online:boolean;onUnauthorized:()=>void;onDirty:(v:boolean)=>void}){
  const [people,setPeople]=useState<Access[]>([]),[selected,setSelected]=useState(''),[email,setEmail]=useState(''),[link,setLink]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[pending,setPending]=useState(false),[revision,setRevision]=useState(0),[confirm,setConfirm]=useState(false);
+ const [showReception, setShowReception] = useState(false);
  const active=useRef<AbortController|null>(null),busy=useRef(false);
  const headers={'X-Agenda-Account':accountId};
  const failed=(e:unknown)=>{setError(errorMessage(e));if(e instanceof ApiError&&[401,403,412].includes(e.status)){active.current?.abort();setPeople([]);setLink('');onUnauthorized();}};
@@ -48,6 +50,8 @@ export default function TeamAccessPanel({accountId,online,onUnauthorized,onDirty
    {(person.enabled||person.inviteExpiresAt)&&<button className="button danger" disabled={!online||pending} onClick={()=>setConfirm(true)}>Revogar acesso e convites</button>}
    {link&&<div className="staff-private-link"><label>Link privado do convite<textarea readOnly value={link} rows={4} onFocus={e=>e.target.select()}/></label><button className="button secondary" onClick={()=>void navigator.clipboard?.writeText(link).then(()=>setNotice('Link copiado. Confira o destinatário antes de compartilhar.')).catch(()=>setNotice('Selecione o link e copie pelo dispositivo.'))}>Copiar convite</button><p>O link aparece somente nesta tela. Se perdê-lo, gere outro.</p></div>}
   </div>}</div>}
+  <button className="button secondary" aria-expanded={showReception} onClick={() => setShowReception(v => !v)}>Gerenciar recepção</button>
+  {showReception && <ReceptionAccessPanel accountId={accountId} online={online} onUnauthorized={onUnauthorized} />}
   {confirm&&person&&<Modal title="Revogar acesso profissional" busy={pending} onClose={()=>setConfirm(false)}><p>Revogar o acesso de {person.name} e invalidar seus convites? As reservas e o histórico serão preservados. As sessões perderão acesso na próxima requisição.</p><div className="modal-actions"><button className="button secondary" disabled={pending} onClick={()=>setConfirm(false)}>Voltar</button><button className="button danger" disabled={pending||!online} onClick={()=>void change('revoke')}>Confirmar revogação</button></div></Modal>}
  </section>;
 }

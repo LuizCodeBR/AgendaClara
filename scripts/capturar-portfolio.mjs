@@ -40,7 +40,7 @@ async function capture(page,name,{fullPage=true,locator}={}){
 }
 try{
  const config=await request(owner,'/api/public/config');
- assert.equal(config.version,'0.15.1');assert.equal(config.mailMode,'demo');assert.equal(config.storageMode,'local');
+ assert.equal(config.version,'0.16.0-piloto');assert.equal(config.mailMode,'demo');assert.equal(config.storageMode,'local');
  const publicCatalog=await request(owner,'/api/public/barbearia-horizonte/catalog');
  assert.equal(publicCatalog.professionals.length,2);
  const date=publicCatalog.suggestedDate;

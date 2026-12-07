@@ -65,7 +65,7 @@ public class BusinessSetupService {
                     or exists(select 1 from date_hours d join date_hours_window w on w.business_id=d.business_id and w.exception_id=d.id
                       where d.business_id=p.business_id and d.professional_id=p.id and d.exception_date between ? and ?))
                 """,Integer.class,businessId,today,today.plusDays(horizon))>0;
-        boolean[] status=jdbc.query("select email_verified_at,demo_email_verified_at,email_verification_required from app_user where business_id=?",
+        boolean[] status=jdbc.query("select email_verified_at,demo_email_verified_at,email_verification_required from app_user where business_id=? and role='OWNER'",
                 (rs,row)->new boolean[]{rs.getObject(1)!=null||(mail.demo()&&rs.getObject(2)!=null),rs.getBoolean(3),rs.getObject(1)==null&&mail.demo()&&rs.getObject(2)!=null},businessId).stream().findFirst().orElse(new boolean[]{false,false,false});
         return jdbc.query("select public_booking_enabled,publication_version from business where id=?",
                 (rs,row)->new Setup(business,rs.getBoolean(1)&&(!status[1]||status[0]),rs.getInt(2),services,professionals,hasHours,status[0],status[1],status[2],horizon,

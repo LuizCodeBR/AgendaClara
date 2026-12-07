@@ -111,7 +111,7 @@ class ProfessionalAccessTest extends ApiTestBase {
   mvc.perform(post("/api/auth/login").with(csrf()).param("username",EMAIL).param("password",PASSWORD)).andExpect(status().isUnauthorized());
   assertThatThrownBy(()->mine.day(staff,DATE)).isInstanceOf(BusinessException.class);
  }
- @ParameterizedTest @ValueSource(strings={"/api/admin/agenda?date=2030-06-04","/api/admin/reports?from=2030-06-04&to=2030-06-04","/api/admin/reports/export?from=2030-06-04&to=2030-06-04","/api/admin/professionals","/api/admin/professional-access","/api/admin/business","/api/admin/mail-queue"})
+ @ParameterizedTest @ValueSource(strings={"/api/reception/agenda?date=2030-06-04","/api/admin/agenda?date=2030-06-04","/api/admin/reports?from=2030-06-04&to=2030-06-04","/api/admin/reports/export?from=2030-06-04&to=2030-06-04","/api/admin/professionals","/api/admin/professional-access","/api/admin/business","/api/admin/mail-queue"})
  void professionalCannotUseAdministrativeRoutes(String path)throws Exception{
   var staff=activate();mvc.perform(get(path).with(user(staff))).andExpect(status().isForbidden());
  }

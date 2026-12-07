@@ -8,6 +8,8 @@ Sistema de agendamento para pequenos negócios, com reservas públicas, gestão 
 
 ![Painel do responsável com três atendimentos fictícios, dois profissionais e valor previsto dos serviços](docs/imagens/03-agenda-responsavel.png)
 
+A cópia de desenvolvimento inclui o piloto local **0.16.0-piloto**, com acesso individual de recepção em **Meu negócio → Acessos da equipe → Gerenciar recepção**. A recepção consulta o dia de toda a equipe e cada profissional acessa somente os próprios atendimentos. O responsável usa **Resumo diário** para o envio manual pelo WhatsApp. Os links de demonstração pública acima referem-se à 0.15.1. Para experimentar o piloto, extraia o pacote em uma pasta nova e use dados fictícios. A migração para V14 requer backup anterior para retornar à versão 0.15.1.
+
 ## Experimentar em poucos minutos
 
 ### Online, sem instalar

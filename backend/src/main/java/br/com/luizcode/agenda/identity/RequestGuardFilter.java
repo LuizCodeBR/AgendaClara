@@ -47,7 +47,7 @@ public final class RequestGuardFilter extends OncePerRequestFilter {
         }
         if ("POST".equals(request.getMethod()) && path.equals("/api/auth/register")
                 && !admit(response, "registration", registrationLimit)) return;
-        if (mutation && (path.startsWith("/api/auth/professional-invitations/") || path.startsWith("/api/auth/email/") || path.startsWith("/api/auth/password/") || path.equals("/api/auth/demo-mailbox/open"))
+        if (mutation && (path.startsWith("/api/auth/professional-invitations/") || path.startsWith("/api/auth/reception-invitations/") || path.startsWith("/api/auth/email/") || path.startsWith("/api/auth/password/") || path.equals("/api/auth/demo-mailbox/open"))
                 && !admit(response, "access-action", accessLimit)) return;
         if ("POST".equals(request.getMethod()) && path.equals("/api/customer/session") && !admit(response,"customer-access",accessLimit)) return;
         if (mutation && path.startsWith("/api/customer/") && !path.equals("/api/customer/session")

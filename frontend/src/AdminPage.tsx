@@ -16,6 +16,7 @@ import {statusLabel} from './appointmentStatus';
 import MailQueuePanel from './MailQueuePanel';
 import DailySummaryPanel from './DailySummaryPanel';
 import ReportsPanel from './ReportsPanel';
+import ReceptionAgendaPage from './ReceptionAgendaPage';
 import TeamAccessPanel from './TeamAccessPanel';
 import ProfessionalAgendaPage from './ProfessionalAgendaPage';
 import './team.css';
@@ -25,6 +26,7 @@ const ignoreVisibility = (_business: Business, _published: boolean) => {};
 const ignoreNavigation = (_blocked: boolean) => {};
 export default function AdminPage({ user, onUser, demo, online, onBook, onNavigationBlocked = ignoreNavigation, onRegister, onForgot, onVerify, initialEmail, onBusinessVisibility = ignoreVisibility }: { onForgot?: () => void; onVerify?: (email: string) => void; onRegister?: () => void; initialEmail?: string; onBusinessVisibility?: (business: Business, published: boolean) => void; user: CurrentUser | null; onUser: (user: CurrentUser | null) => void; demo: boolean; online: boolean; onBook: (business: Business) => void; onNavigationBlocked?: (blocked: boolean) => void }) {
   if (!user) return <Login onForgot={onForgot} initialEmail={initialEmail} onRegister={onRegister} onUser={onUser} demo={demo} online={online} />;
+  if (user.role === 'RECEPTION') return <ReceptionAgendaPage key={user.id} user={user} online={online} onUser={onUser} />;
   if(user.role==='PROFESSIONAL')return <ProfessionalAgendaPage key={user.id} user={user} onUser={onUser} online={online} onNavigationBlocked={onNavigationBlocked}/>;
   return <Dashboard onVerify={onVerify} key={user.business.id} user={user} onUser={onUser} online={online} onBook={onBook} onNavigationBlocked={onNavigationBlocked} onBusinessVisibility={onBusinessVisibility} />;
 }

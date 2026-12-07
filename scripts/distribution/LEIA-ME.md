@@ -1,4 +1,6 @@
-# Agenda Clara — demonstração 0.15.1
+# Agenda Clara — piloto local 0.16.0
+
+Para testar a recepção, abra o iniciador em uma pasta nova. Em Meu negócio → Acessos da equipe → Gerenciar recepção, o responsável gera um convite. A pessoa convidada abre o link em uma janela privada e define a própria senha. Ela consulta todos os atendimentos da empresa. Para trocar uma senha perdida da recepção, o responsável revoga o acesso e gera um novo convite. Cada profissional continua usando Minha agenda. O responsável prepara e envia o resumo em Resumo diário, confirmando no WhatsApp. O piloto usa o esquema V14. Para voltar à 0.15.1, restaure o backup anterior em outra pasta.
 
 1. Instale Java 21 ou mais recente até a versão 27, caso ainda não possua.
 2. Extraia todos os arquivos deste ZIP em uma pasta gravável.
