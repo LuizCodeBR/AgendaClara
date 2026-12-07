@@ -8,7 +8,7 @@
 4. Para abrir uma conversa direcionada, informe o Telefone com DDI e salve. Exemplo de formato: +55 11 99999-1234. Confirme o número real com o profissional; a aplicação valida o formato, não a existência da conta nem a titularidade.
 5. Marque Conferi a prévia e o destinatário. A aplicação consulta novamente o servidor. Se a agenda ou o contato mudou, confira a nova prévia e marque novamente. Aguarde a conclusão antes de copiar/abrir.
 6. Escolha Copiar resumo ou Abrir WhatsApp para conferir. No WhatsApp, confira a conversa e confirme o envio. A Agenda Clara não envia sozinha e não comprova envio, entrega ou leitura.
-7. Depois de alterações na agenda, use Atualizar resumo e confira novamente.
+7. Com o painel visível e conectado, a prévia consulta a agenda a cada dez segundos. Se a agenda ou o destinatário mudar, confira a nova mensagem antes de compartilhar. Você também pode usar Atualizar resumo. Ao editar um telefone, salve ou descarte o rascunho para retomar a atualização automática.
 
 O contato pode ficar vazio: nesse caso, copie o texto e escolha a conversa manualmente. Salvar vazio remove o número. O contato é privado ao responsável da empresa e não cria login para o profissional. Nesta versão ele é editado na própria tela Resumo diário.
 

@@ -142,3 +142,69 @@ it('resposta de conferência após desmontar é descartada',async()=>{
  const {unmount,denied}=mount();await screen.findByLabelText('Prévia da mensagem');let fail!:(reason:unknown)=>void;mocked.mockImplementationOnce(()=>new Promise((_,reject)=>{fail=reject;}));fireEvent.click(check());
  const signal=mocked.mock.calls.at(-1)![1]!.signal;unmount();expect(signal?.aborted).toBe(true);await act(async()=>{fail(new ApiError('Sessão anterior.',401));});expect(denied).not.toHaveBeenCalled();
 });
+
+it('atualiza reserva, remarcação e cancelamento sem ação no painel e revoga a conferência se o conteúdo mudar', async () => {
+ vi.useFakeTimers();
+ let summary: DailySummary = {...fixture, appointments: []};
+ mocked.mockImplementation(async path => path === '/api/admin/professionals' ? people : summary);
+ await act(async () => { mount(); });
+ const preview = screen.getByLabelText('Prévia da mensagem') as HTMLTextAreaElement;
+ const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+ expect(preview.value).toContain('Nenhum atendimento confirmado');
+ summary = fixture;
+ await tick();
+ expect(preview.value).toContain('09:00 — João Exemplo — Corte');
+ await act(async () => { fireEvent.click(check()); });
+ const reviewedText = preview.value;
+ expect(check()).toBeChecked();
+ summary = {...fixture, generatedAt:'2030-06-04T11:47:00Z'};
+ await tick();
+ expect(preview.value).toBe(reviewedText);
+ expect(check()).toBeChecked();
+ summary = {...summary, appointments:[{...fixture.appointments[0], startsAt:'2030-06-04T14:00:00Z'}]};
+ await tick();
+ expect(preview.value).toContain('11:00 — João Exemplo');
+ expect(preview.value).not.toContain('09:00');
+ expect(check()).not.toBeChecked();
+ expect(screen.getByRole('button',{name:'Copiar resumo'})).toBeDisabled();
+ summary = {...summary, appointments:[]};
+ await tick();
+ expect(preview.value).toContain('Nenhum atendimento confirmado');
+ expect(preview.value).toContain('0 atendimento(s) confirmado(s)');
+ expect(preview.value).not.toContain('João Exemplo');
+});
+
+it('descarta leitura automática antiga se o responsável começar a editar o contato', async () => {
+ vi.useFakeTimers();
+ await act(async () => { mount(); });
+ let finish!: (value: DailySummary) => void;
+ mocked.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+ await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+ const signal = mocked.mock.calls.at(-1)![1]?.signal;
+ fireEvent.change(screen.getByLabelText('Telefone com DDI'),{target:{value:'5511000000001'}});
+ expect(signal?.aborted).toBe(true);
+ await act(async () => { finish({...fixture, appointments:[]}); });
+ expect(screen.getByLabelText('Telefone com DDI')).toHaveValue('5511000000001');
+ expect(check()).toBeDisabled();
+ await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+ expect(mocked).toHaveBeenCalledTimes(3);
+ fireEvent.click(screen.getByRole('button',{name:'Descartar edição do contato'}));
+ mocked.mockResolvedValueOnce({...fixture, appointments:[]});
+ await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+ expect((screen.getByLabelText('Prévia da mensagem') as HTMLTextAreaElement).value).toContain('Nenhum atendimento confirmado');
+});
+
+it('uma leitura automática atrasada não substitui a conferência mais recente', async () => {
+ vi.useFakeTimers();
+ await act(async () => { mount(); });
+ let finish!: (value: DailySummary) => void;
+ mocked.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+ await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+ mocked.mockResolvedValueOnce({...fixture, appointments:[]});
+ await act(async () => { fireEvent.click(check()); });
+ await act(async () => { finish(fixture); });
+ const preview = screen.getByLabelText('Prévia da mensagem') as HTMLTextAreaElement;
+ expect(preview.value).toContain('Nenhum atendimento confirmado');
+ expect(preview.value).not.toContain('João Exemplo');
+ expect(check()).not.toBeChecked();
+});

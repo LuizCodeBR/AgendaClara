@@ -23,18 +23,21 @@ export function watchVisibleQuery<T>(path: string, { signal, headers, autoRefres
     }
   }
 
+  if (signal.aborted) return;
+  void load();
+  if (autoRefresh) scheduleVisibleRefresh(signal, load);
+}
+
+export function scheduleVisibleRefresh(signal: AbortSignal, refresh: () => void) {
   function refreshVisible() {
-    if (!document.hidden && navigator.onLine) void load();
+    if (!document.hidden && navigator.onLine) refresh();
   }
 
   if (signal.aborted) return;
-  void load();
-  if (autoRefresh) {
-    const timer = window.setInterval(refreshVisible, 10_000);
-    document.addEventListener('visibilitychange', refreshVisible);
-    signal.addEventListener('abort', () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshVisible);
-    }, { once: true });
-  }
+  const timer = window.setInterval(refreshVisible, 10_000);
+  document.addEventListener('visibilitychange', refreshVisible);
+  signal.addEventListener('abort', () => {
+    window.clearInterval(timer);
+    document.removeEventListener('visibilitychange', refreshVisible);
+  }, { once: true });
 }

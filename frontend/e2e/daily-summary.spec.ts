@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 test('responsável prepara resumo real sem enviar mensagem externa',async({page},info)=>{
+ test.setTimeout(60_000);
  async function req(path:string,method='GET',body?:unknown){
   const headers:Record<string,string>={};if(method!=='GET'){const csrf=await(await page.request.get('/api/auth/csrf')).json();headers[csrf.headerName]=csrf.token;}
   const response=await page.request.fetch(path,{method,headers,...(body?{data:body}:{})});expect(response.ok(),path).toBe(true);return response.status()===204?null:response.json();
@@ -39,9 +40,7 @@ test('responsável prepara resumo real sem enviar mensagem externa',async({page}
  // A different window changes the destination after this preview was loaded.
  const currentSummary=await req(path+'/daily-summary?date='+date);
  await req(path+'/whatsapp-contact','PUT',{phone:'5511000000001',version:currentSummary.professional.version});
- await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
- await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
- await expect(page.getByText('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.',{exact:true})).toBeVisible();
+ await expect(page.getByText('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.',{exact:true})).toBeVisible({timeout:20_000});
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).not.toBeChecked();
  await expect(page.getByRole('link',{name:'Abrir WhatsApp para conferir'})).toHaveCount(0);
  await expect(page.getByLabel('Telefone com DDI',{exact:true})).toHaveValue('5511000000001');
@@ -49,9 +48,7 @@ test('responsável prepara resumo real sem enviar mensagem externa',async({page}
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).toBeChecked();
  expect(new URL((await link.getAttribute('href'))!).pathname).toBe('/5511000000001');
  await req('/api/admin/appointments/'+appointment.id+'/cancel','POST',{version:0});
- await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
- await page.getByRole('checkbox',{name:/Conferi a prévia/}).click();
- await expect(page.getByLabel('Prévia da mensagem',{exact:true})).toHaveValue(/Nenhum atendimento confirmado/);
+ await expect(page.getByLabel('Prévia da mensagem',{exact:true})).toHaveValue(/Nenhum atendimento confirmado/,{timeout:20_000});
  await expect(page.getByRole('checkbox',{name:/Conferi a prévia/})).not.toBeChecked();
  }finally{
  if(appointment)await req('/api/admin/appointments/'+appointment.id+'/cancel','POST');

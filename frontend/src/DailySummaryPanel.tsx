@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api,ApiError,errorMessage} from './api';
 import {Message} from './components';
 import {todayInZone} from './format';
+import {scheduleVisibleRefresh} from './watchVisibleQuery';
 import type {ProfessionalConfiguration} from './types';
 import {normalizedPhone,summaryParts,whatsappUrl,sameSummary,summaryLifetime,summaryRemaining} from './dailySummary';
 import type {DailySummary,SummaryProfessional} from './dailySummary';
@@ -51,6 +52,45 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>{controller.abort();request.current?.abort();window.clearTimeout(timer.current);};
  },[selected,date,revision]);
+ useEffect(() => {
+  if (!online || !data || loading || pending || dirty || conflict) return;
+  const controller = new AbortController();
+  let inFlight = false;
+  async function refreshPreview() {
+   if (inFlight || busy.current || controller.signal.aborted || !data) return;
+   const started = summaryLifetime(), requestEpoch = epoch.current;
+   const foreground = request.current;
+   // A manual review or a change of context takes precedence over a background read.
+   const current = () => !controller.signal.aborted && !busy.current &&
+    foreground === request.current && requestEpoch === epoch.current;
+   inFlight = true;
+   try {
+    const result = await api<DailySummary>('/api/admin/professionals/'+selected+'/daily-summary?date='+date, {signal: controller.signal});
+    if (!current()) return;
+    const changed = !sameSummary(data, result);
+    // Keep the exact reviewed text and its original expiry when only the generation timestamp changed.
+    if (!changed && summaryRemaining(lifetime.current) > 0) return;
+    accept(result, started, requestEpoch);
+    setError('');
+    setReviewed(false);
+    if (changed) {
+     setPart(0);
+     setNotice('A agenda ou o cadastro mudou. Confira a prévia e o destinatário novamente.');
+    }
+   } catch (cause) {
+    if (!current()) return;
+    invalidate();
+    setError(errorMessage(cause));
+    if (cause instanceof ApiError && [401,403,412].includes(cause.status)) {
+     controller.abort(); setData(null); setPhone(''); onDenied.current();
+    }
+   } finally {
+    inFlight = false;
+   }
+  }
+  scheduleVisibleRefresh(controller.signal, refreshPreview);
+  return () => controller.abort();
+ }, [online, data, selected, date, revision, loading, pending, dirty, conflict]);
  const parts=data?summaryParts(data):[],text=parts[part]??'',phoneValue=normalizedPhone(phone);
  const url=data?whatsappUrl(data.professional.phone,text):null;
  const ready=!!data&&!loading&&!pending&&!dirty&&!conflict&&!expired&&summaryRemaining(lifetime.current)>0&&online;
@@ -98,12 +138,13 @@ export default function DailySummaryPanel({online,zoneId,onDirty,onUnauthorized}
   {(loading||loadingPeople)&&<p role="status">Consultando o resumo…</p>}
   {!loading&&selected&&<button className="button secondary" disabled={!online||pending||dirty} onClick={()=>setRevision(v=>v+1)}>Atualizar resumo</button>}
   {data&&!loading&&<>
-   <p className="field-note">Somente reservas ainda confirmadas, pelo horário de início nesta data, no fuso {data.zoneId}. Cancelamentos, conclusões e faltas ficam fora. Atualize após alterações na agenda.</p>
+   <p className="field-note">Somente reservas ainda confirmadas, pelo horário de início nesta data, no fuso {data.zoneId}. A prévia se atualiza a cada 10 segundos enquanto esta tela está visível e conectada.</p>
    <fieldset disabled={pending||!online||conflict} className="daily-contact"><legend>WhatsApp do profissional</legend>
     <label>Telefone com DDI<input type="tel" autoComplete="off" maxLength={32} placeholder="+55 11 99999-1234" value={phone} onChange={e=>{setPhone(e.target.value);setReviewed(false);setNotice('');}}/></label>
     <p className="field-note">Inclua o código do país, sem zero inicial. Deixe vazio para remover. O contato fica privado ao responsável da empresa.</p>
     {phoneValue===null&&<Message>Informe de 8 a 15 dígitos com DDI, usando apenas números e separadores de telefone.</Message>}
     <div className="daily-summary-actions"><button className="button secondary" disabled={!dirty||phoneValue===null} onClick={()=>void saveContact()}>{saving?'Salvando contato…':'Salvar contato'}</button>
+    {dirty&&<small>Salve ou descarte o telefone para retomar a atualização da prévia.</small>}
     {dirty&&<button className="button quiet" onClick={()=>{setPhone(data.professional.phone);setError('');}}>Descartar edição do contato</button>}</div>
    </fieldset>
    {conflict&&<><Message>Não foi possível confirmar o contato salvo. Consulte o cadastro atual antes de compartilhar ou tentar outra edição.</Message><button className="button secondary" disabled={!online||pending} onClick={()=>{setData(null);setRevision(v=>v+1);}}>Atualizar e descartar edição do contato</button></>}
